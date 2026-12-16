@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>내 팔레트 픽셀화</title>
+<meta name="claude:search" content="사진을 올리면 자동으로 고른 몇 가지 색만으로 픽셀 아트처럼 바꿔 주는 도구입니다. 색 개수와 가로·세로 칸 수를 정하고, 도트 사이 격자선을 넣고, 사용된 색마다 번호를 붙여 각 칸에 번호가 적힌 도안을 32×32칸 장으로 나눠 함께 만들고, 이미지를 PNG나 ZIP으로 저장합니다. 색 번호 칠하기(페인트 바이 넘버) 도안과 비슷합니다. 픽셀 아트 변환기, 색상 줄이기 필터와 비슷합니다.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="사진을 올리면 몇 가지 색만으로 픽셀 그림과 색 번호 도안을 만들어 주는 도구">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%9F%AA%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Do+Hyeon&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#eceef8;--panel:#fff;--ink:#1c1b3a;--mute:#6b6a8a;--line:#d5d7ea;--accent:#ff4f7b;--accent-ink:#fff;--stage:#dfe2f3}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14132b;--panel:#1e1d3d;--ink:#efeefc;--mute:#a09fc4;--line:#363566;--accent:#ff6b92;--accent-ink:#1c1b3a;--stage:#0f0e22}}
+:root[data-theme="dark"]{--bg:#14132b;--panel:#1e1d3d;--ink:#efeefc;--mute:#a09fc4;--line:#363566;--accent:#ff6b92;--accent-ink:#1c1b3a;--stage:#0f0e22}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans KR",system-ui,sans-serif;min-height:100vh}
+main{max-width:980px;margin:0 auto;padding:28px 18px 48px}
+h1{font:400 clamp(2rem,6vw,3.2rem)/1.1 "Do Hyeon","Noto Sans KR",sans-serif;margin:0 0 6px;letter-spacing:.01em}
+.sub{color:var(--mute);margin:0 0 24px}
+.grid{display:grid;grid-template-columns:300px 1fr;gap:18px;align-items:start}
+@media(max-width:760px){.grid{grid-template-columns:1fr}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.panel h2{font-size:1rem;margin:0 0 10px}
+.panel+.panel{margin-top:14px}
+button,label.btn{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:10px;padding:8px 12px}
+button:hover,label.btn:hover{border-color:var(--accent)}
+.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700;width:100%;padding:12px}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.presets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.presets button{font-size:.85rem;padding:5px 10px}
+.sw{display:flex;flex-wrap:wrap;gap:8px}
+.chip{position:relative;width:48px;height:48px}
+.chip input{width:48px;height:48px;border:2px solid var(--line);border-radius:8px;padding:0;background:none;cursor:pointer}
+.chip .x{position:absolute;top:-7px;right:-7px;width:20px;height:20px;border-radius:50%;padding:0;font-size:12px;line-height:1;background:var(--ink);color:var(--bg);border:0}
+.add{width:48px;height:48px;font-size:22px;padding:0;border-style:dashed}
+.row{display:flex;justify-content:space-between;align-items:baseline}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.stage{background:var(--stage);border-radius:14px;min-height:320px;display:flex;align-items:center;justify-content:center;padding:14px;overflow:hidden}
+canvas{max-width:100%;height:auto;image-rendering:pixelated;border-radius:4px}
+.empty{color:var(--mute);text-align:center}
+.actions{display:flex;gap:10px;margin-top:12px}
+.actions>*{flex:1}
+input[type=file]{display:none}
+.ul{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.u{display:flex;align-items:center;gap:8px;font-size:.9rem}
+.u i{width:28px;height:28px;border-radius:6px;border:1px solid var(--line);flex:none}
+.u span{color:var(--mute);margin-left:auto}
+.u em{font-style:normal;font-weight:700;min-width:1.8em;text-align:center;background:var(--accent);color:var(--accent-ink);border-radius:6px;padding:0 4px;flex:none}
+[hidden]{display:none!important}
+#out2{image-rendering:auto}
+.nav{display:flex;gap:10px;margin-top:12px}
+.nav>*{flex:1}
+.tiles{display:grid;grid-template-columns:repeat(var(--tx,1),minmax(0,1fr));gap:4px;margin-top:12px}
+.tiles button{padding:4px 0;font-size:.78rem;border-radius:6px}
+.tiles button[aria-current="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+button:disabled{opacity:.45;cursor:default}
+</style>
+</head>
+<body>
+<main>
+<h1>내 팔레트 픽셀화</h1>
+<p class="sub">사진을 올리면 몇 가지 색만으로 픽셀 그림을 만들고, 어떤 색이 쓰였는지 알려 줘요.</p>
+<div class="grid">
+<div>
+<section class="panel">
+<h2>1. 사진 올리기</h2>
+<label class="btn" style="display:block;text-align:center" for="file">사진 선택</label>
+<input id="file" type="file" accept="image/*">
+</section>
+<section class="panel">
+<h2>2. 색 개수</h2>
+<div class="row"><span>사용할 색</span><b id="ncolv">6</b></div>
+<input id="ncol" type="range" min="2" max="16" value="6" aria-label="색 개수">
+<p class="sub" style="margin:4px 0 0;font-size:.85rem">사진에 어울리는 색을 이 개수만큼 자동으로 골라 줘요.</p>
+</section>
+<section class="panel">
+<h2>3. 픽셀 칸 수</h2>
+<div class="row"><span>가로</span><b id="colsv">48</b></div>
+<input id="cols" type="range" min="4" max="256" value="48" aria-label="가로 칸 수">
+<div class="row" style="margin-top:8px"><span>세로</span><b id="rowsv">48</b></div>
+<input id="rows" type="range" min="4" max="256" value="48" aria-label="세로 칸 수">
+<label style="display:block;margin-top:10px;font-size:.9rem"><input id="lock" type="checkbox" checked> 사진 비율에 맞추기</label>
+<p class="sub" style="margin:4px 0 0;font-size:.85rem">체크를 풀면 가로와 세로를 따로 정할 수 있어요. 칸 수가 작을수록 픽셀이 커져요.</p>
+</section>
+<section class="panel">
+<h2>4. 격자선</h2>
+<label><input id="grid" type="checkbox" checked> 도트 사이에 선 넣기 (8칸마다 조금 굵게, 32칸마다 가장 굵게)</label>
+<div class="row" style="margin-top:8px;align-items:center"><span>선 색</span><input id="gridc" type="color" value="#ffffff" style="width:48px;height:32px;padding:0;border:2px solid var(--line);border-radius:8px;background:none" aria-label="격자선 색"></div>
+</section>
+</div>
+<div>
+<div class="stage" id="stage">
+<p class="empty" id="empty">왼쪽에서 사진을 먼저 골라 주세요.</p>
+<canvas id="out" hidden></canvas>
+</div>
+<div class="actions">
+<button id="dl" class="primary" disabled>픽셀 그림 저장</button>
+</div>
+<section class="panel" id="sheet" style="margin-top:14px" hidden>
+<h2>번호 도안</h2>
+<p class="sub" id="cap" style="margin:0 0 10px;font-size:.9rem"></p>
+<div class="stage" id="stage2" style="min-height:0"><canvas id="out2" aria-label="색 번호를 적은 도안 한 장"></canvas></div>
+<div class="nav"><button id="prev">← 이전 장</button><button id="next">다음 장 →</button></div>
+<p class="sub" style="margin:12px 0 0;font-size:.85rem">사진을 32×32칸씩 나눈 장이에요. 아래에서 장을 골라 보세요 (행-열).</p>
+<div class="tiles" id="tiles"></div>
+<div class="actions" style="margin-top:12px"><button id="dl2" class="primary">이 장 저장</button><button id="dl3">모든 장 저장 (ZIP)</button></div>
+<p class="sub" id="msg" aria-live="polite" style="margin:8px 0 0;font-size:.85rem"></p>
+</section>
+<section class="panel" id="used" style="margin-top:14px" hidden>
+<h2>사용된 색</h2>
+<div class="ul" id="usedl"></div>
+</section>
+</div>
+</div>
+</main>
+<script>
+let img=null;
+const $=id=>document.getElementById(id),out=$("out");
+
+const toHex=c=>"#"+c.map(v=>v.toString(16).padStart(2,"0")).join("");
+function quant(p,k){
+ const px=[];for(let i=0;i<p.length;i+=4)px.push([p[i],p[i+1],p[i+2]]);
+ const dist=(a,b)=>(a[0]-b[0])**2+(a[1]-b[1])**2+(a[2]-b[2])**2;
+ let c=[px[0].slice()];const md=px.map(q=>dist(q,c[0]));
+ while(c.length<k){
+  let bi=0;for(let i=1;i<md.length;i++)if(md[i]>md[bi])bi=i;
+  if(md[bi]===0)break;
+  c.push(px[bi].slice());
+  for(let i=0;i<px.length;i++)md[i]=Math.min(md[i],dist(px[i],px[bi]));
+ }
+ for(let it=0;it<8;it++){
+  const s=c.map(()=>[0,0,0,0]);
+  for(const q of px){
+   let b=0,bd=1e9;
+   for(let j=0;j<c.length;j++){const d=dist(q,c[j]);if(d<bd){bd=d;b=j}}
+   s[b][0]+=q[0];s[b][1]+=q[1];s[b][2]+=q[2];s[b][3]++;
+  }
+  c=c.map((o,j)=>s[j][3]?[Math.round(s[j][0]/s[j][3]),Math.round(s[j][1]/s[j][3]),Math.round(s[j][2]/s[j][3])]:o);
+ }
+ return c;
+}
+function showUsed(pal,cnt,total){
+ const list=pal.map((c,i)=>({c,n:cnt[i],i})).filter(x=>x.n>0).sort((a,b)=>b.n-a.n);
+ const num={};
+ $("usedl").innerHTML=list.map((x,r)=>{num[x.i]=r+1;const h=toHex(x.c);return '<div class="u"><em>'+(r+1)+'</em><i style="background:'+h+'"></i><b>'+h+'</b><span>'+(x.n/total*100).toFixed(1)+'%</span></div>'}).join("");
+ $("used").hidden=false;return num;
+}
+
+let G=null,ti=0,DL=null;
+const T=32,NS=24;
+const tint=c=>c.map(v=>Math.round(v*.3+255*.7));
+function drawTile(cv,t){
+ const tx=Math.ceil(G.cols/T),x0=(t%tx)*T,y0=Math.floor(t/tx)*T;
+ const w=Math.min(T,G.cols-x0),h=Math.min(T,G.rows-y0);
+ cv.width=w*NS;cv.height=h*NS;
+ const q=cv.getContext("2d");
+ q.fillStyle="#fff";q.fillRect(0,0,cv.width,cv.height);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const k=G.idx[(y0+y)*G.cols+x0+x];
+  q.fillStyle="rgb("+tint(G.pal[k]).join(",")+")";q.fillRect(x*NS,y*NS,NS,NS);
+ }
+ if($("grid").checked){
+  q.fillStyle="#b9b9cc";
+  for(let x=0;x<=w;x++)q.fillRect(Math.min(x*NS,cv.width-1),0,1,cv.height);
+  for(let y=0;y<=h;y++)q.fillRect(0,Math.min(y*NS,cv.height-1),cv.width,1);
+  q.fillStyle="#6b6b92";
+  for(let x=8;x<w;x+=8)q.fillRect(x*NS-1,0,2,cv.height);
+  for(let y=8;y<h;y+=8)q.fillRect(0,y*NS-1,cv.width,2);
+  q.fillStyle="#2a2a4a";
+  q.fillRect(0,0,cv.width,4);q.fillRect(0,cv.height-4,cv.width,4);q.fillRect(0,0,4,cv.height);q.fillRect(cv.width-4,0,4,cv.height);
+ }
+ q.fillStyle="#1c1b3a";q.font="700 "+Math.round(NS*.5)+'px "Noto Sans KR",system-ui,sans-serif';q.textAlign="center";q.textBaseline="middle";
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++)q.fillText(G.num[G.idx[(y0+y)*G.cols+x0+x]],x*NS+NS/2,y*NS+NS/2+1);
+}
+function showTile(){
+ const tx=Math.ceil(G.cols/T),ty=Math.ceil(G.rows/T),x0=(ti%tx)*T,y0=Math.floor(ti/tx)*T;
+ const w=Math.min(T,G.cols-x0),h=Math.min(T,G.rows-y0);
+ drawTile($("out2"),ti);
+ $("cap").textContent=(Math.floor(ti/tx)+1)+"행 "+(ti%tx+1)+"열 장 · 가로 "+(x0+1)+"~"+(x0+w)+"칸, 세로 "+(y0+1)+"~"+(y0+h)+"칸 (전체 "+tx*ty+"장 중 "+(ti+1)+"번째)";
+ [...$("tiles").children].forEach((b,i)=>b.setAttribute("aria-current",i===ti?"true":"false"));
+ $("prev").disabled=ti===0;$("next").disabled=ti===tx*ty-1;
+}
+function buildTiles(tx,ty){
+ const box=$("tiles");box.style.setProperty("--tx",tx);box.innerHTML="";
+ for(let i=0;i<tx*ty;i++){
+  const b=document.createElement("button"),r=Math.floor(i/tx)+1,c=i%tx+1;
+  b.textContent=r+"-"+c;b.setAttribute("aria-label",r+"행 "+c+"열 장");
+  b.onclick=()=>{ti=i;showTile()};box.append(b);
+ }
+}
+function draw(){
+ if(!img)return;
+ const cols=+$("cols").value,rows=+$("rows").value;
+ const s=document.createElement("canvas");s.width=cols;s.height=rows;
+ const sc=s.getContext("2d",{willReadFrequently:true});
+ sc.fillStyle="#fff";sc.fillRect(0,0,cols,rows);sc.imageSmoothingQuality="high";sc.drawImage(img,0,0,cols,rows);
+ const d=sc.getImageData(0,0,cols,rows),p=d.data;
+ const pal=quant(p,+$("ncol").value),cnt=new Array(pal.length).fill(0),idx=new Uint8Array(cols*rows);
+ for(let i=0;i<p.length;i+=4){
+  let best=0,bd=1e9;
+  for(let k=0;k<pal.length;k++){
+   const dr=p[i]-pal[k][0],dg=p[i+1]-pal[k][1],db=p[i+2]-pal[k][2],dist=dr*dr+dg*dg+db*db;
+   if(dist<bd){bd=dist;best=k}
+  }
+  cnt[best]++;idx[i/4]=best;
+  p[i]=pal[best][0];p[i+1]=pal[best][1];p[i+2]=pal[best][2];p[i+3]=255;
+ }
+ sc.putImageData(d,0,0);const num=showUsed(pal,cnt,cols*rows);
+ const scale=Math.max(6,Math.round(900/Math.max(cols,rows)));
+ out.width=cols*scale;out.height=rows*scale;
+ const o=out.getContext("2d");o.imageSmoothingEnabled=false;o.drawImage(s,0,0,out.width,out.height);
+ if($("grid").checked){
+  const lw=Math.max(1,Math.round(scale/10)),mw=Math.max(2,lw*2),bw=Math.max(4,lw*4);o.fillStyle=$("gridc").value;
+  for(let x=0;x<=cols;x++){const w=x%32===0?bw:x%8===0?mw:lw;o.fillRect(Math.max(0,Math.min(x*scale-w/2,out.width-w)),0,w,out.height)}
+  for(let y=0;y<=rows;y++){const w=y%32===0?bw:y%8===0?mw:lw;o.fillRect(0,Math.max(0,Math.min(y*scale-w/2,out.height-w)),out.width,w)}
+ }
+ G={cols,rows,idx,pal,num};
+ const tx=Math.ceil(cols/T),ty=Math.ceil(rows/T);
+ if(ti>=tx*ty)ti=0;
+ buildTiles(tx,ty);showTile();
+ $("sheet").hidden=false;
+ out.hidden=false;$("empty").hidden=true;$("dl").disabled=false;
+}
+$("file").onchange=e=>{
+ const f=e.target.files[0];if(!f)return;
+ const im=new Image();
+ im.onload=()=>{img=im;if($("lock").checked)setV("rows",$("cols").value*im.height/im.width);draw()};
+ im.src=URL.createObjectURL(f);
+};
+function setV(id,v){v=Math.min(256,Math.max(4,Math.round(v)));$(id).value=v;$(id+"v").textContent=v}
+$("cols").oninput=()=>{setV("cols",$("cols").value);if($("lock").checked&&img)setV("rows",$("cols").value*img.height/img.width);draw()};
+$("rows").oninput=()=>{setV("rows",$("rows").value);if($("lock").checked&&img)setV("cols",$("rows").value*img.width/img.height);draw()};
+$("lock").onchange=()=>{if($("lock").checked&&img){setV("rows",$("cols").value*img.height/img.width);draw()}};
+$("grid").onchange=draw;$("gridc").oninput=draw;
+$("ncol").oninput=()=>{$("ncolv").textContent=$("ncol").value;draw()};
+(async()=>{try{DL=window.claude?await window.claude.use("downloads"):null}catch(e){DL=null}})();
+async function saveFile(name,blob){
+ $("msg").textContent="";
+ try{
+  if(DL){await DL.save({filename:name,data:blob});return}
+ }catch(e){
+  if(e&&e.code==="declined")return;
+  $("msg").textContent="저장하지 못했어요. 컴퓨터 브라우저에서 다시 시도해 주세요.";return;
+ }
+ const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();
+}
+const toBlob=cv=>new Promise(r=>cv.toBlob(r,"image/png"));
+const tname=t=>{const tx=Math.ceil(G.cols/T);return "number-"+(Math.floor(t/tx)+1)+"-"+(t%tx+1)+".png"};
+$("dl").onclick=async()=>saveFile("pixel.png",await toBlob(out));
+$("dl2").onclick=async()=>saveFile(tname(ti),await toBlob($("out2")));
+$("dl3").onclick=async()=>{
+ if(!window.JSZip||!G){$("msg").textContent="ZIP 기능을 불러오지 못했어요. 장마다 따로 저장해 주세요.";return}
+ const z=new JSZip(),n=Math.ceil(G.cols/T)*Math.ceil(G.rows/T),cv=document.createElement("canvas");
+ $("msg").textContent="ZIP 만드는 중…";
+ for(let t=0;t<n;t++){drawTile(cv,t);z.file(tname(t),await toBlob(cv))}
+ $("msg").textContent="";
+ saveFile("number-sheets.zip",await z.generateAsync({type:"blob"}));
+};
+$("prev").onclick=()=>{if(ti>0){ti--;showTile()}};
+$("next").onclick=()=>{if(G&&ti<Math.ceil(G.cols/T)*Math.ceil(G.rows/T)-1){ti++;showTile()}};
+</script>
+</body>
+</html>
